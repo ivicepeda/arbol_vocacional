@@ -5,6 +5,8 @@ import altair as alt
 from google.cloud import bigquery 
 from google.oauth2 import service_account
 import re
+import os
+import json
 
 # --- CONFIGURACIÓN DE PÁGINA Y API ---
 
@@ -14,11 +16,23 @@ st.set_page_config(
     layout="wide"
 )
 
-# Configurar la API de Gemini (Tu código funcional)
+# Configurar la API de Gemini (Ajustado para HF)
 try:
-    genai.configure(api_key=st.secrets["gemini"]["api_key"])
+    api_key = None
+    if "gemini" in st.secrets:
+        # Método 1: Streamlit Cloud
+        api_key = st.secrets["gemini"]["api_key"]
+    else:
+        # Método 2: Hugging Face (leer desde variable de entorno)
+        api_key = os.environ.get("GEMINI_API_KEY")
+
+    if api_key:
+        genai.configure(api_key=api_key)
+    else:
+        st.error("No se encontró la GEMINI_API_KEY en los secretos.")
+
 except Exception as e:
-    st.error("Error configurando la API de Gemini. ¿Añadiste la GEMINI_API_KEY a tus secretos?")
+    st.error(f"Error configurando la API de Gemini: {e}")
 
 # DEFINIR EL NOMBRE DE TU TABLA
 TABLE_ID = "`datavikua.ucab_us.big_table_estudiantes`" 
@@ -45,16 +59,36 @@ def inject_custom_css():
     """, unsafe_allow_html=True)
 
 # --- CLIENTE DE BIGQUERY (Tu código funcional) ---
+# --- CLIENTE DE BIGQUERY (Ajustado para HF) ---
 def get_bq_client():
     """
-    Retorna un cliente de BigQuery usando las credenciales
-    almacenadas en .streamlit/secrets.toml
+    Retorna un cliente de BigQuery.
+    Lee desde st.secrets (Streamlit Cloud) o os.environ (Hugging Face).
     """
-    credentials = service_account.Credentials.from_service_account_info(
-        st.secrets["connections"]["bigquery"]
-    )
-    client = bigquery.Client(credentials=credentials, project=credentials.project_id)
-    return client
+    creds_info = None
+    if "connections" in st.secrets:
+        # Método 1: Streamlit Cloud
+        creds_info = st.secrets["connections"]["bigquery"]
+    else:
+        # Método 2: Hugging Face (leer desde variable de entorno)
+        creds_json_string = os.environ.get("GCP_CREDENTIALS_JSON")
+        if creds_json_string:
+            try:
+                creds_info = json.loads(creds_json_string)
+            except json.JSONDecodeError:
+                st.error("Error al decodificar las credenciales de GCP desde los secretos.")
+                return None
+        else:
+            st.error("No se encontraron las credenciales de GCP (GCP_CREDENTIALS_JSON) en los secretos.")
+            return None
+
+    if creds_info:
+        credentials = service_account.Credentials.from_service_account_info(creds_info)
+        client = bigquery.Client(credentials=credentials, project=credentials.project_id)
+        return client
+    
+    st.error("No se pudo configurar el cliente de BigQuery.")
+    return None
 
 # --- FUNCIONES DE CARGA DE DATOS (Sin cambios) ---
 
